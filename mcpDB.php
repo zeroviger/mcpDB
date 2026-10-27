@@ -7,7 +7,7 @@
  * @author    Giuseppe Solla [zeroviger] <giuseppe@solla.it>
  * @copyright Copyright (c) 2026, zeroviger
  * @license   GPL-3.0-or-later https://www.gnu.org/licenses/gpl-3.0.html
- * @version   2.0.0 (2026-03-27)
+ * @version   2.1.0 (2026-10-27)
  * @see       README.md / MANUAL.md for the full method reference
  */
 class mcpDB {

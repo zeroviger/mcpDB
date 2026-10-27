@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-10-27
+
 ### Added
 - `setEncryptedColumns($table, $columns)`: encrypt only the given columns of a
   table in `insert()` / `update()`, leaving IDs and numeric columns in plain
@@ -96,4 +98,6 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   from `INFORMATION_SCHEMA`.
 - PHP 8.0+ type hints throughout.
 
+[Unreleased]: https://github.com/zeroviger/mcpDB/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/zeroviger/mcpDB/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/zeroviger/mcpDB/releases/tag/v2.0.0
