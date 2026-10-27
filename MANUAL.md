@@ -38,7 +38,7 @@
 - **Lazy connection** — la connessione viene aperta solo alla prima query effettiva
 - **Prepared statements** — `insert` e `update` usano prepared statements nativi
 - **Escaping automatico** — i parametri passati con `?` vengono sanificati con `real_escape_string`
-- **Crittografia trasparente** — AES-256-CBC opzionale su tutti i campi
+- **Crittografia trasparente** — AES-256-GCM opzionale su tutti i campi
 - **Transazioni** — `beginTransaction`, `commit`, `rollback`
 - **Debug integrato** — pannello visuale flottante con tutte le query eseguite
 - **Modal errori** — finestra centrata con dettaglio dell'errore
@@ -104,6 +104,16 @@ $conn->connect();     // forza la connessione immediata (utile per testare le cr
 $conn->disconnect();  // chiude la connessione
 ```
 
+`connect()` restituisce `true` se la connessione riesce. Se fallisce non interrompe lo script: l'errore viene gestito come tutti gli altri (vedi [Gestione errori](#13-gestione-degli-errori)) e ogni metodo che usa il database restituisce `false`.
+
+```php
+if (!$conn->connect()) {
+    echo "Connessione fallita: {$conn->last_error}";
+}
+```
+
+> Se l'estensione `mysqli` non è installata, il costruttore lancia sempre una `RuntimeException`.
+
 ### Getter
 
 ```php
@@ -122,7 +132,7 @@ Dopo ogni operazione queste proprietà vengono aggiornate automaticamente.
 | Proprietà | Tipo | Descrizione |
 |-----------|------|-------------|
 | `$conn->insert_id` | int | ID dell'ultimo record inserito |
-| `$conn->affected_rows` | int | Righe coinvolte dall'ultima operazione |
+| `$conn->affected_rows` | int | Righe coinvolte dall'ultima scrittura (INSERT, UPDATE, DELETE, `query()`) |
 | `$conn->num_rows` | int | Righe restituite dall'ultima SELECT |
 | `$conn->last_errno` | int | Codice dell'ultimo errore MySQL |
 | `$conn->last_error` | string | Messaggio dell'ultimo errore MySQL |
@@ -143,12 +153,14 @@ $conn->setDebug(false);  // disabilita (default)
 
 ### setPrefix
 
-Imposta un prefisso da anteporre ai nomi delle tabelle.
+Imposta un prefisso da anteporre ai nomi delle tabelle in `insert`, `update`, `delete`, `select`, `lookup`, `count`, `sum`, `max`, `truncate` e `tableExists`.
 
 ```php
 $conn->setPrefix('app_');
-// da questo momento "users" diventa "app_users" nelle chiamate a setTable()
+$conn->count('users');   // SELECT COUNT(*) FROM app_users
 ```
+
+Il prefisso si applica solo ai nomi semplici (lettere, cifre, `_`). Espressioni come JOIN, alias, `db.tabella` o nomi tra backtick restano invariate e vanno scritte con il prefisso. `query()` esegue SQL libero e non applica il prefisso.
 
 ### setThrowExceptions
 
@@ -168,7 +180,7 @@ $conn->setThrowExceptions(false); // ripristina
 
 ### setEncryptKey
 
-Imposta la chiave per la crittografia AES-256-CBC. Va chiamato prima di qualsiasi operazione su dati cifrati.
+Imposta la chiave per la crittografia AES-256-GCM. Va chiamato prima di qualsiasi operazione su dati cifrati.
 
 ```php
 $conn->setEncryptKey('la-mia-chiave-segreta');
@@ -283,7 +295,7 @@ while ($row = $result->fetch_assoc()) {
 echo $conn->num_rows . " righe trovate";
 ```
 
-**Aggiorna** `$conn->num_rows` e `$conn->affected_rows`.
+**Aggiorna** `$conn->num_rows`.
 
 ---
 
@@ -397,8 +409,10 @@ $it     = $conn->count('dipendenti', 'reparto = ? AND attivo = ?', ['IT', 1]);
 ### sum
 
 ```php
-float|false sum(string $field, string $table, string $where = '', array $params = [])
+float|null|false sum(string $field, string $table, string $where = '', array $params = [])
 ```
+
+Restituisce `null` se nessuna riga soddisfa la condizione.
 
 ```php
 $totale = $conn->sum('stipendio', 'dipendenti');
@@ -410,12 +424,15 @@ $totale_it = $conn->sum('stipendio', 'dipendenti', 'reparto = ?', ['IT']);
 ### max
 
 ```php
-float|false max(string $field, string $table, string $where = '', array $params = [])
+float|string|null|false max(string $field, string $table, string $where = '', array $params = [])
 ```
+
+Restituisce `float` per le colonne numeriche e `string` per le altre (date, testo), `null` se nessuna riga soddisfa la condizione.
 
 ```php
 $massimo = $conn->max('stipendio', 'dipendenti');
 $massimo_it = $conn->max('stipendio', 'dipendenti', 'reparto = ?', ['IT']);
+$ultima_assunzione = $conn->max('assunto_il', 'dipendenti');   // '2026-03-27'
 ```
 
 ---
@@ -493,6 +510,8 @@ $conn->setThrowExceptions(false);
 bool tableExists(string $table)
 ```
 
+Cerca il nome esatto nel database corrente (`_` e `%` non sono caratteri jolly).
+
 ```php
 if ($conn->tableExists('dipendenti')) {
     echo "La tabella esiste.";
@@ -515,7 +534,7 @@ $conn->truncate('log');
 
 ## 11. Crittografia
 
-Quando la crittografia è abilitata (`$encrypt = true` nel costruttore), `insert`, `update` e `lookup` cifrano e decifrano automaticamente tutti i campi usando **AES-256-CBC** con IV casuale.
+Quando la crittografia è abilitata (`$encrypt = true` nel costruttore), `insert`, `update` e `lookup` cifrano e decifrano automaticamente tutti i campi usando **AES-256-GCM** con IV casuale. GCM è una cifratura autenticata: un valore alterato nel database non viene decifrato e viene restituito invariato. Dalla chiave impostata viene derivata una chiave a 256 bit con HKDF-SHA256.
 
 La chiave di default è `mcp64`; si consiglia di cambiarla con `setEncryptKey()`.
 
@@ -548,7 +567,11 @@ $enc = $conn->encryptDataArray(['cf' => 'RSSMRA80A01H501Z', 'iban' => 'IT60X...'
 $dec = $conn->decryptDataArray($enc);
 ```
 
-> **Retrocompatibilità:** dati cifrati con la versione precedente (IV fisso) vengono decifrati correttamente in automatico.
+I valori `null` non vengono cifrati e restano `NULL` nel database. In lettura, i valori che non si riescono a decifrare (per esempio salvati prima di attivare la crittografia) vengono restituiti invariati.
+
+> **Retrocompatibilità:** i dati cifrati con le versioni precedenti (AES-256-CBC, sia con IV casuale sia con IV fisso) vengono decifrati automaticamente. Quando un record viene salvato di nuovo, il valore viene riscritto nel formato attuale.
+>
+> **Attenzione:** con la crittografia attiva `insert` e `update` cifrano *tutti* i campi passati, compresi quelli numerici. Usa colonne di testo (`VARCHAR`/`TEXT`) per i campi cifrati e passa gli ID nella WHERE, non nei dati.
 
 ---
 
@@ -674,7 +697,7 @@ I nomi di tabella e colonna **non** vengono sanificati automaticamente (non è p
 
 | Metodo | Firma sintetica | Ritorna |
 |--------|----------------|---------|
-| `connect` | `connect(): void` | — |
+| `connect` | `connect()` | `bool` |
 | `disconnect` | `disconnect(): void` | — |
 | `insert` | `insert($table, $data)` | `bool` |
 | `update` | `update($table, $data, $where, $whereParams)` | `bool` |
@@ -683,8 +706,8 @@ I nomi di tabella e colonna **non** vengono sanificati automaticamente (non è p
 | `lookup` | `lookup($fields, $table, $where, $order, $params, ...)` | `array\|false` |
 | `query` | `query($sql, $params)` | `mysqli_result\|bool` |
 | `count` | `count($table, $where, $params)` | `int\|false` |
-| `sum` | `sum($field, $table, $where, $params)` | `float\|false` |
-| `max` | `max($field, $table, $where, $params)` | `float\|false` |
+| `sum` | `sum($field, $table, $where, $params)` | `float\|null\|false` |
+| `max` | `max($field, $table, $where, $params)` | `float\|string\|null\|false` |
 | `truncate` | `truncate($table)` | `bool` |
 | `tableExists` | `tableExists($table)` | `bool` |
 | `beginTransaction` | `beginTransaction()` | `bool` |

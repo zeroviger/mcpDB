@@ -22,7 +22,7 @@ $conn->delete("users", "id = ?", [42]);
 - **Prepared statements** — `insert` and `update` use native prepared statements
 - **Safe parameters** — `?` placeholders with automatic `real_escape_string` escaping
 - **Transactions** — `beginTransaction`, `commit`, `rollback`
-- **AES-256-CBC encryption** — transparent field encryption with random IV
+- **AES-256-GCM encryption** — transparent, authenticated field encryption with random IV
 - **Aggregates** — `count`, `sum`, `max` with optional WHERE filters
 - **Pagination** — built-in `LIMIT` / `OFFSET` support in `lookup`
 - **JOIN / GROUP BY / HAVING** — full clause support in `lookup`
@@ -123,8 +123,8 @@ $conn = new mcpDB(
 | Method | Description |
 |--------|-------------|
 | `count(table, where, params)` | `SELECT COUNT(*)` |
-| `sum(field, table, where, params)` | `SELECT SUM(field)` |
-| `max(field, table, where, params)` | `SELECT MAX(field)` |
+| `sum(field, table, where, params)` | `SELECT SUM(field)` — `float`, `null` when no rows match |
+| `max(field, table, where, params)` | `SELECT MAX(field)` — `float` for numeric columns, `string` otherwise (dates, text), `null` when no rows match |
 
 ### Transactions
 
@@ -140,7 +140,7 @@ $conn = new mcpDB(
 |--------|-------------|
 | `tableExists(table)` | Check if a table exists |
 | `truncate(table)` | Truncate a table |
-| `connect()` | Force immediate connection |
+| `connect()` | Force immediate connection; returns `false` on failure |
 | `disconnect()` | Close the connection |
 
 ### Configuration
@@ -296,6 +296,8 @@ if (!$conn->insert('users', $data)) {
 }
 ```
 
+Connection failures are handled the same way: the script is never stopped with `exit`.
+
 **With debug on** — a centered modal dialog appears automatically on every error.
 
 **With exceptions** — set `setThrowExceptions(true)` to throw `RuntimeException` instead:
@@ -316,7 +318,7 @@ try {
 - **Table and column names** are not sanitized automatically — never pass unvalidated user input as table or column names.
 - **WHERE values** passed via `?` placeholders are escaped with `real_escape_string`.
 - **insert / update** use native prepared statements with type detection from `INFORMATION_SCHEMA`.
-- **Encryption** uses AES-256-CBC with a random IV per value. The IV is stored alongside the ciphertext and is transparent to the application.
+- **Encryption** uses AES-256-GCM (authenticated) with a random IV per value and a 256-bit key derived with HKDF-SHA256. Values written by earlier versions (AES-256-CBC) are still decrypted and are rewritten in the new format when saved again.
 - `mysqli_report(MYSQLI_REPORT_OFF)` is set internally to prevent `mysqli_sql_exception` from bypassing the error handling layer.
 
 ---

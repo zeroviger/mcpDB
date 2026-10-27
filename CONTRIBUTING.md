@@ -8,7 +8,6 @@ The repository ships a [DDEV](https://ddev.com) configuration (PHP 8.4 + MariaDB
 
 ```bash
 ddev start
-ddev import-db --file=demo.sql   # optional sample data
 ```
 
 Then open `https://mcpdb.ddev.site/demo.php`, or run `ddev exec php demo.php`.

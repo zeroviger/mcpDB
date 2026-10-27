@@ -8,35 +8,12 @@
  * @copyright Copyright (c) 2026, zeroviger
  * @license   GPL-3.0-or-later https://www.gnu.org/licenses/gpl-3.0.html
  * @version   2.0.0 (2026-03-27)
- *
- *  List methods:
- *
- *      connect
- *      disconnect
- *      beginTransaction
- *      commit
- *      rollback
- *      insert
- *      update
- *      delete
- *      select
- *      query
- *      lookup
- *      count
- *      truncate
- *      tableExists
- *      sum
- *      max
- *      decryptDataString
- *      decryptDataArray
- *      encryptDataString
- *      encryptDataArray
- *      getQueryLog
- *      clearQueryLog
- *      setThrowExceptions
- *
+ * @see       README.md / MANUAL.md for the full method reference
  */
 class mcpDB {
+
+    // Marks values encrypted with AES-256-GCM (format introduced in 2.1.0)
+    private const CIPHER_PREFIX = 'mcp2:';
 
     private ?mysqli $conDB = null;
     private string $servername;
@@ -46,14 +23,13 @@ class mcpDB {
     private int $port;
     private bool $encrypt = false;
     private string $prefix = '';
-    private string $table = '';
     private string $encryptKey = 'mcp64';
     private bool $throwExceptions = false;
     private array $queryLog = [];
+    private array $columnTypes = [];
     private bool $debugStyleEmitted = false;
     private int $debugPanelCount = 0;
 
-    public int $returned_rows = 0;
     public int $affected_rows = 0;
     public int $insert_id = 0;
     public int $num_rows = 0;
@@ -66,6 +42,8 @@ class mcpDB {
      * __construct
      *
      * Connection is deferred until the first query (lazy connection).
+     *
+     * @throws RuntimeException  If the mysqli extension is not loaded
      *
      * @param string $servername
      * @param string $username
@@ -93,9 +71,9 @@ class mcpDB {
         $this->encrypt    = $encrypt;
         $this->language('IT');
 
+        // Thrown regardless of setThrowExceptions(): without mysqli no method can work
         if (!extension_loaded('mysqli')) {
-            $this->showErrors(false, "Mysqli extension is not enabled!");
-            exit;
+            throw new RuntimeException('[mcpDB] Mysqli extension is not enabled');
         }
     }
 
@@ -111,40 +89,48 @@ class mcpDB {
     /**
      * ensureConnected
      * Opens the connection only if not already open (lazy connection).
+     * On failure the error is reported like any other DB error.
+     *
+     * @return bool  false if the connection could not be opened
      */
-    private function ensureConnected(): void {
-        if ($this->conDB !== null) return;
+    private function ensureConnected(): bool {
+        if ($this->conDB !== null) return true;
 
-        // In PHP 8 mysqli throws mysqli_sql_exception by default.
-        // We disable that so query errors return false and are handled by captureError().
-        mysqli_report(MYSQLI_REPORT_OFF);
-
-        $this->conDB = new mysqli(
-            $this->servername,
-            $this->username,
-            $this->password,
-            $this->database,
-            $this->port
-        );
-
-        if ($this->conDB->connect_errno) {
-            $this->last_errno = $this->conDB->connect_errno;
-            $this->last_error = $this->conDB->connect_error;
-            $this->conDB = null;
-            $this->showErrors(true);
-            exit;
+        // Strict reporting only while connecting, so a failure throws (caught below)
+        // instead of emitting a PHP warning.
+        mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+        try {
+            $conDB = new mysqli(
+                $this->servername,
+                $this->username,
+                $this->password,
+                $this->database,
+                $this->port
+            );
+            // utf8mb4 supports the full Unicode range including emoji (unlike utf8/utf8mb3)
+            $conDB->set_charset('utf8mb4');
+        } catch (mysqli_sql_exception $e) {
+            $this->last_errno = $e->getCode();
+            $this->last_error = $e->getMessage();
+            $this->reportError();
+            return false;
+        } finally {
+            // Query errors must return false and be handled by captureError()
+            mysqli_report(MYSQLI_REPORT_OFF);
         }
 
-        // utf8mb4 supports the full Unicode range including emoji (unlike utf8/utf8mb3)
-        $this->conDB->set_charset('utf8mb4');
+        $this->conDB = $conDB;
+        return true;
     }
 
     /**
      * connect
      * Forces an immediate connection. Useful to test credentials on startup.
+     *
+     * @return bool  false if the connection failed (see last_error)
      */
-    public function connect(): void {
-        $this->ensureConnected();
+    public function connect(): bool {
+        return $this->ensureConnected();
     }
 
     /**
@@ -161,10 +147,30 @@ class mcpDB {
     // Configuration
     // -------------------------------------------------------------------------
 
-    public function setPrefix(string $value = ''): void          { $this->prefix = $value; }
     public function setDebug(bool $value = true): void           { $this->debug = $value; }
-    public function setTable(string $table): void                { $this->table = $this->prefix . $table; }
     public function setEncryptKey(string $value = 'mcp64'): void { $this->encryptKey = $value; }
+
+    /**
+     * setPrefix
+     * Prefix added to simple table names in insert, update, delete, select, lookup,
+     * count, sum, max, truncate and tableExists. Not applied by query() (raw SQL) or
+     * to table expressions that are not a plain name (JOINs, aliases, `db.table`).
+     *
+     * Example:
+     *   $conn->setPrefix('app_');
+     *   $conn->count('users');   // SELECT COUNT(*) FROM app_users
+     */
+    public function setPrefix(string $value = ''): void {
+        $this->prefix = $value;
+        $this->columnTypes = [];
+    }
+
+    /**
+     * setTable
+     *
+     * @deprecated 2.1.0 Had no effect; the prefix is now applied automatically. Kept so existing calls do not fail.
+     */
+    public function setTable(string $table): void {}
 
     /**
      * setThrowExceptions
@@ -202,7 +208,7 @@ class mcpDB {
      *   }
      */
     public function beginTransaction(): bool {
-        $this->ensureConnected();
+        if (!$this->ensureConnected()) return false;
         return $this->conDB->begin_transaction();
     }
 
@@ -211,7 +217,7 @@ class mcpDB {
      * Commits the current transaction.
      */
     public function commit(): bool {
-        $this->ensureConnected();
+        if (!$this->ensureConnected()) return false;
         return $this->conDB->commit();
     }
 
@@ -220,7 +226,7 @@ class mcpDB {
      * Rolls back the current transaction.
      */
     public function rollback(): bool {
-        $this->ensureConnected();
+        if (!$this->ensureConnected()) return false;
         return $this->conDB->rollback();
     }
 
@@ -246,9 +252,10 @@ class mcpDB {
      */
     public function insert(string $table, array $insert): bool {
         if ($table === '' || empty($insert)) return false;
-        $this->ensureConnected();
+        if (!$this->ensureConnected()) return false;
 
-        if ($this->encrypt) $insert = $this->encryptArray($insert);
+        $table = $this->prefixTable($table);
+        if ($this->encrypt) $insert = $this->encryptDataArray($insert);
 
         $fields       = implode(',', array_keys($insert));
         $placeholders = implode(',', array_fill(0, count($insert), '?'));
@@ -257,24 +264,9 @@ class mcpDB {
 
         $sql = "INSERT INTO $table ($fields) VALUES ($placeholders)";
 
-        if ($this->debug) {
-            $this->showDebug($this->replaceParams($sql, $values) ?: $sql);
-        }
-
-        $stmt = $this->conDB->prepare($sql);
-        if (!$stmt) {
-            $this->captureError();
-            return false;
-        }
-        $stmt->bind_param($type, ...$values);
-        if ($stmt->execute()) {
-            $this->insert_id = $this->conDB->insert_id;
-            $stmt->close();
-            return true;
-        }
-        $this->captureError();
-        $stmt->close();
-        return false;
+        if ($this->runPrepared($sql, $type, $values) === false) return false;
+        $this->insert_id = $this->conDB->insert_id;
+        return true;
     }
 
     /**
@@ -292,9 +284,10 @@ class mcpDB {
      */
     public function update(string $table, array $update, string $where = '', array $whereParams = []): bool {
         if ($table === '' || empty($update)) return false;
-        $this->ensureConnected();
+        if (!$this->ensureConnected()) return false;
 
-        if ($this->encrypt) $update = $this->encryptArray($update);
+        $table = $this->prefixTable($table);
+        if ($this->encrypt) $update = $this->encryptDataArray($update);
 
         $setParts = array_map(fn(string $f): string => "$f=?", array_keys($update));
         $values   = array_values($update);
@@ -307,20 +300,10 @@ class mcpDB {
 
         $sql = "UPDATE $table SET " . implode(', ', $setParts) . ($where !== '' ? " WHERE $where" : '');
 
-        $stmt = $this->conDB->prepare($sql);
-        if (!$stmt) {
-            $this->captureError();
-            return false;
-        }
-        $stmt->bind_param($type, ...$values);
-        if ($stmt->execute()) {
-            $this->affected_rows = $this->conDB->affected_rows;
-            $stmt->close();
-            return true;
-        }
-        $this->captureError();
-        $stmt->close();
-        return false;
+        $affected = $this->runPrepared($sql, $type, $values);
+        if ($affected === false) return false;
+        $this->affected_rows = $affected;
+        return true;
     }
 
     /**
@@ -336,21 +319,14 @@ class mcpDB {
      *   echo $conn->affected_rows;
      */
     public function delete(string $table, string $where = '', array $params = []): bool {
-        $sql = "DELETE FROM $table" . ($where !== '' ? " WHERE $where" : '');
-        $sql = $this->replaceParams($sql, $params);
-        if ($sql === false) return false;
+        if ($table === '') return false;
 
-        $this->ensureConnected();
-        $start  = microtime(true);
-        $result = $this->conDB->query($sql);
-        $this->logQuery($sql, microtime(true) - $start);
+        $table = $this->prefixTable($table);
+        $sql   = "DELETE FROM $table" . ($where !== '' ? " WHERE $where" : '');
+        if ($this->execute($sql, $params) === false) return false;
 
-        if ($result === true) {
-            $this->affected_rows = $this->conDB->affected_rows;
-            return true;
-        }
-        $this->captureError();
-        return false;
+        $this->affected_rows = $this->conDB->affected_rows;
+        return true;
     }
 
     /**
@@ -370,21 +346,14 @@ class mcpDB {
      *   }
      */
     public function select(string $table, string $fields, string $where = '', array $params = []): mysqli_result|false {
-        $sql = "SELECT $fields FROM $table" . ($where !== '' ? " WHERE $where" : '');
-        $sql = $this->replaceParams($sql, $params);
-        if ($sql === false) return false;
+        if ($table === '' || $fields === '') return false;
 
-        $this->ensureConnected();
-        $start  = microtime(true);
-        $result = $this->conDB->query($sql);
-        $this->logQuery($sql, microtime(true) - $start);
+        $table  = $this->prefixTable($table);
+        $sql    = "SELECT $fields FROM $table" . ($where !== '' ? " WHERE $where" : '');
+        $result = $this->execute($sql, $params);
+        if ($result === false) return false;
 
-        if ($result === false) {
-            $this->captureError();
-            return false;
-        }
-        $this->num_rows      = $result->num_rows;
-        $this->affected_rows = $this->conDB->affected_rows;
+        $this->num_rows = $result->num_rows;
         return $result;
     }
 
@@ -437,6 +406,7 @@ class mcpDB {
     ): array|false {
         if ($fields === '' || $table === '') return false;
 
+        $table = $this->prefixTable($table);
         $query = "SELECT $fields FROM $table";
         if ($where   !== '') $query .= " WHERE $where";
         if ($groupBy !== '') $query .= " GROUP BY $groupBy";
@@ -444,26 +414,13 @@ class mcpDB {
         if ($order   !== '') $query .= " ORDER BY $order";
         if ($limit    >  0)  $query .= " LIMIT $limit" . ($offset > 0 ? " OFFSET $offset" : '');
 
-        $query = $this->replaceParams($query, $replacements);
-        if ($query === false) return false;
+        $result = $this->execute($query, $replacements);
+        if ($result === false) return false;
 
-        if ($this->debug) $this->showDebug($query);
-
-        $this->ensureConnected();
-        $start  = microtime(true);
-        $result = $this->conDB->query($query);
-        $this->logQuery($query, microtime(true) - $start);
-
-        if ($result === false) {
-            $this->captureError();
-            return false;
-        }
-
-        $this->num_rows      = $result->num_rows;
-        $this->affected_rows = $this->conDB->affected_rows;
+        $this->num_rows = $result->num_rows;
         $rows = $result->fetch_all(MYSQLI_ASSOC);
 
-        if ($this->encrypt) $rows = $this->decryptArray($rows);
+        if ($this->encrypt) $rows = array_map(fn(array $row): array => $this->decryptDataArray($row), $rows);
 
         return $this->num_rows === 1 ? $rows[0] : $rows;
     }
@@ -482,20 +439,8 @@ class mcpDB {
     public function count(string $table, string $where = '', array $params = []): int|false {
         if ($table === '') return false;
 
-        $sql = "SELECT COUNT(*) FROM $table" . ($where !== '' ? " WHERE $where" : '');
-        $sql = $this->replaceParams($sql, $params);
-        if ($sql === false) return false;
-
-        $this->ensureConnected();
-        $start  = microtime(true);
-        $result = $this->conDB->query($sql);
-        $this->logQuery($sql, microtime(true) - $start);
-
-        if ($result === false) {
-            $this->captureError();
-            return false;
-        }
-        return (int) $result->fetch_row()[0];
+        $aggregate = $this->aggregate('COUNT(*)', $table, $where, $params);
+        return $aggregate === false ? false : (int) $aggregate['value'];
     }
 
     /**
@@ -505,28 +450,17 @@ class mcpDB {
      * @param string $table
      * @param string $where   WHERE clause (without the WHERE keyword)
      * @param array  $params  Parameters to bind (replace ? placeholders)
-     * @return float|false
+     * @return float|null|false  null when no rows match, false on error
      *
      * Example:
      *   $totale = $conn->sum('stipendio', 'dipendenti', 'reparto=?', ['IT']);
      */
-    public function sum(string $field, string $table, string $where = '', array $params = []): float|false {
+    public function sum(string $field, string $table, string $where = '', array $params = []): float|null|false {
         if ($field === '' || $table === '') return false;
 
-        $sql = "SELECT SUM($field) FROM $table" . ($where !== '' ? " WHERE $where" : '');
-        $sql = $this->replaceParams($sql, $params);
-        if ($sql === false) return false;
-
-        $this->ensureConnected();
-        $start  = microtime(true);
-        $result = $this->conDB->query($sql);
-        $this->logQuery($sql, microtime(true) - $start);
-
-        if ($result === false) {
-            $this->captureError();
-            return false;
-        }
-        return (float) $result->fetch_row()[0];
+        $aggregate = $this->aggregate("SUM($field)", $table, $where, $params);
+        if ($aggregate === false) return false;
+        return $aggregate['value'] === null ? null : (float) $aggregate['value'];
     }
 
     /**
@@ -536,28 +470,20 @@ class mcpDB {
      * @param string $table
      * @param string $where   WHERE clause (without the WHERE keyword)
      * @param array  $params  Parameters to bind (replace ? placeholders)
-     * @return float|false
+     * @return float|string|null|false  float for numeric columns, string otherwise
+     *                                   (dates, text), null when no rows match, false on error
      *
      * Example:
      *   $massimo = $conn->max('stipendio', 'dipendenti');
+     *   $ultima  = $conn->max('assunto_il', 'dipendenti');   // '2026-03-27'
      */
-    public function max(string $field, string $table, string $where = '', array $params = []): float|false {
+    public function max(string $field, string $table, string $where = '', array $params = []): float|string|null|false {
         if ($field === '' || $table === '') return false;
 
-        $sql = "SELECT MAX($field) FROM $table" . ($where !== '' ? " WHERE $where" : '');
-        $sql = $this->replaceParams($sql, $params);
-        if ($sql === false) return false;
-
-        $this->ensureConnected();
-        $start  = microtime(true);
-        $result = $this->conDB->query($sql);
-        $this->logQuery($sql, microtime(true) - $start);
-
-        if ($result === false) {
-            $this->captureError();
-            return false;
-        }
-        return (float) $result->fetch_row()[0];
+        $aggregate = $this->aggregate("MAX($field)", $table, $where, $params);
+        if ($aggregate === false) return false;
+        if ($aggregate['value'] === null) return null;
+        return $aggregate['numeric'] ? (float) $aggregate['value'] : (string) $aggregate['value'];
     }
 
     /**
@@ -577,24 +503,16 @@ class mcpDB {
      *   $conn->query("UPDATE dipendenti SET attivo=? WHERE ID=?", [0, 5]);
      */
     public function query(string $query, array $replacements = []): mysqli_result|bool {
-        $query = $this->replaceParams($query, $replacements);
-        if ($query === false) return false;
+        $result = $this->execute($query, $replacements);
+        if ($result === false) return false;
 
-        if ($this->debug) $this->showDebug($query);
+        // DDL may change column types cached by buildTypeString()
+        if (preg_match('/^\s*(ALTER|CREATE|DROP|RENAME)\b/i', $query)) $this->columnTypes = [];
 
-        $this->ensureConnected();
-        $start  = microtime(true);
-        $result = $this->conDB->query($query);
-        $this->logQuery($query, microtime(true) - $start);
-
-        if ($result === false) {
-            $this->captureError();
-        } else {
-            $this->affected_rows = $this->conDB->affected_rows;
-            $this->insert_id     = $this->conDB->insert_id;
-            if ($result instanceof mysqli_result) {
-                $this->num_rows = $result->num_rows;
-            }
+        $this->affected_rows = $this->conDB->affected_rows;
+        $this->insert_id     = $this->conDB->insert_id;
+        if ($result instanceof mysqli_result) {
+            $this->num_rows = $result->num_rows;
         }
         return $result;
     }
@@ -606,13 +524,10 @@ class mcpDB {
      * @return bool
      */
     public function truncate(string $table): bool {
-        $this->ensureConnected();
-        $result = $this->conDB->query("TRUNCATE `$table`");
-        if ($result === false) {
-            $this->captureError();
-            return false;
-        }
-        return true;
+        if ($table === '') return false;
+
+        $table = $this->prefixTable($table);
+        return $this->execute("TRUNCATE `$table`") !== false;
     }
 
     /**
@@ -625,8 +540,13 @@ class mcpDB {
      *   if ($conn->tableExists("dipendenti")) { ... }
      */
     public function tableExists(string $table): bool {
-        $this->ensureConnected();
-        $result = $this->conDB->query("SHOW TABLES LIKE '$table'");
+        if ($table === '') return false;
+
+        // Exact match: SHOW TABLES LIKE would treat "_" and "%" in the name as wildcards
+        $result = $this->execute(
+            'SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+            [$this->prefixTable($table)]
+        );
         return $result && $result->num_rows > 0;
     }
 
@@ -678,33 +598,31 @@ class mcpDB {
      * @return array
      */
     public function encryptDataArray(array $data): array {
-        return $this->encryptArray($data);
+        // null stays NULL in the database instead of becoming an encrypted empty string
+        return array_map(fn(mixed $value): ?string => $value === null ? null : $this->encryptData((string) $value), $data);
     }
 
     /**
      * decryptDataString
+     * Values that cannot be decrypted are returned unchanged.
      *
      * @param string $value
      * @return string
      */
     public function decryptDataString(string $value): string {
-        $result = $this->decryptData($value);
-        return ($result === false || $result === '') ? $value : $result;
+        return $this->decryptValue($value);
     }
 
     /**
      * decryptDataArray
      * Decrypts a flat associative array (field => encrypted_value).
+     * null and values that cannot be decrypted are returned unchanged.
      *
      * @param array $data
      * @return array
      */
     public function decryptDataArray(array $data): array {
-        $result = [];
-        foreach ($data as $field => $value) {
-            $result[$field] = $this->decryptData($value);
-        }
-        return $result;
+        return array_map(fn(mixed $value): mixed => $this->decryptValue($value), $data);
     }
 
     // -------------------------------------------------------------------------
@@ -720,7 +638,6 @@ class mcpDB {
     public function language(string $language): void {
         if ($language === 'IT') {
             $this->language = [
-                'affected_rows'    => 'Righe considerate',
                 'incorrect_params' => 'Il numero dei parametri non è corretto',
                 'db_error_title'   => '[mcpDB] ERRORE DATABASE',
                 'db_error_label'   => 'Errore',
@@ -728,7 +645,6 @@ class mcpDB {
             ];
         } elseif ($language === 'EN') {
             $this->language = [
-                'affected_rows'    => 'Affected rows',
                 'incorrect_params' => 'Incorrect parameters',
                 'db_error_title'   => '[mcpDB] DATABASE ERROR',
                 'db_error_label'   => 'Error',
@@ -746,31 +662,144 @@ class mcpDB {
      * Maps a MySQL DATA_TYPE string to a mysqli bind_param type character.
      */
     private function detectType(string $value): string {
-        switch ($value) {
-            case 'int':    return 'i';
-            case 'blob':   return 'b';
-            case 'double': return 'd';
-            default:       return 's';
-        }
+        // blob is bound as 's': 'b' would require send_long_data() and otherwise sends no data
+        return match ($value) {
+            'int'    => 'i',
+            'double' => 'd',
+            default  => 's',
+        };
+    }
+
+    /**
+     * prefixTable
+     * Adds the configured prefix to a plain table name. Expressions (JOINs, aliases,
+     * `db.table`, backticks) are returned unchanged.
+     */
+    private function prefixTable(string $table): string {
+        if ($this->prefix === '' || !preg_match('/^\w+$/', $table)) return $table;
+        return $this->prefix . $table;
     }
 
     /**
      * buildTypeString
-     * Queries INFORMATION_SCHEMA to build the bind_param type string for a set of fields.
+     * Builds the bind_param type string for a set of fields. Column types are read
+     * from INFORMATION_SCHEMA once per table and cached; unknown fields default to 's'.
      */
     private function buildTypeString(string $table, array $fields): string {
+        if (!isset($this->columnTypes[$table])) {
+            $this->columnTypes[$table] = [];
+            $result = $this->conDB->query(
+                "SELECT COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND TABLE_NAME   = '" . $this->conDB->real_escape_string($table) . "'"
+            );
+            if ($result) {
+                while ($row = $result->fetch_row()) {
+                    // MySQL column names are case-insensitive
+                    $this->columnTypes[$table][strtolower($row[0])] = $this->detectType($row[1]);
+                }
+            }
+        }
+
         $type = '';
         foreach ($fields as $field) {
-            $result = $this->conDB->query(
-                "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
-                 WHERE TABLE_SCHEMA = DATABASE()
-                   AND TABLE_NAME   = '$table'
-                   AND COLUMN_NAME  = '$field'"
-            );
-            $row   = $result ? $result->fetch_row() : null;
-            $type .= $row ? $this->detectType($row[0]) : 's';
+            $type .= $this->columnTypes[$table][strtolower($field)] ?? 's';
         }
         return $type;
+    }
+
+    /**
+     * execute
+     * Binds ? parameters, runs the query, shows/logs it in debug mode and captures errors.
+     *
+     * @param string $sql
+     * @param array  $params  Parameters to bind (replace ? placeholders)
+     * @return mysqli_result|bool  false on error or placeholder mismatch
+     */
+    private function execute(string $sql, array $params = []): mysqli_result|bool {
+        if (!$this->ensureConnected()) return false;
+
+        $sql = $this->replaceParams($sql, $params);
+        if ($sql === false) return false;
+
+        if ($this->debug) $this->showDebug($sql);
+
+        $start  = microtime(true);
+        $result = $this->conDB->query($sql);
+        $this->logQuery($sql, microtime(true) - $start);
+
+        if ($result === false) $this->captureError();
+        return $result;
+    }
+
+    /**
+     * aggregate
+     * Runs SELECT <expression> FROM <table> [WHERE ...] and returns the single value.
+     *
+     * @return array{value: mixed, numeric: bool}|false  Raw value (null when no rows match)
+     *                                                   and whether the result column is numeric
+     */
+    private function aggregate(string $expression, string $table, string $where, array $params): array|false {
+        $table  = $this->prefixTable($table);
+        $sql    = "SELECT $expression FROM $table" . ($where !== '' ? " WHERE $where" : '');
+        $result = $this->execute($sql, $params);
+        if ($result === false) return false;
+
+        $numericTypes = [
+            MYSQLI_TYPE_TINY, MYSQLI_TYPE_SHORT, MYSQLI_TYPE_INT24, MYSQLI_TYPE_LONG, MYSQLI_TYPE_LONGLONG,
+            MYSQLI_TYPE_DECIMAL, MYSQLI_TYPE_NEWDECIMAL, MYSQLI_TYPE_FLOAT, MYSQLI_TYPE_DOUBLE,
+        ];
+        return [
+            'value'   => $result->fetch_row()[0],
+            'numeric' => in_array($result->fetch_field_direct(0)->type, $numericTypes, true),
+        ];
+    }
+
+    /**
+     * runPrepared
+     * Prepares, binds and executes a native prepared statement.
+     *
+     * @return int|false  Affected rows, false on error
+     */
+    private function runPrepared(string $sql, string $type, array $values): int|false {
+        $debugSql = $this->debug ? $this->interpolateForDebug($sql, $values) : '';
+        if ($this->debug) $this->showDebug($debugSql);
+
+        $start = microtime(true);
+        $stmt  = $this->conDB->prepare($sql);
+        if (!$stmt) {
+            $this->logQuery($debugSql, microtime(true) - $start);
+            $this->captureError();
+            return false;
+        }
+        // finally: the statement is closed even when captureError() throws
+        try {
+            $stmt->bind_param($type, ...$values);
+            $executed = $stmt->execute();
+            $this->logQuery($debugSql, microtime(true) - $start);
+            if (!$executed) {
+                $this->captureError();
+                return false;
+            }
+            // Read before close(): afterwards the connection reports -1
+            return $stmt->affected_rows;
+        } finally {
+            $stmt->close();
+        }
+    }
+
+    /**
+     * interpolateForDebug
+     * Fills the first count($values) placeholders of a prepared statement, for display only.
+     * Any later "?" (e.g. inside an already substituted WHERE value) is left untouched.
+     */
+    private function interpolateForDebug(string $sql, array $values): string {
+        $parts = explode('?', $sql, count($values) + 1);
+        $out   = array_shift($parts);
+        foreach ($values as $i => $value) {
+            $out .= $this->quoteValue($value) . ($parts[$i] ?? '');
+        }
+        return $out;
     }
 
     /**
@@ -781,6 +810,8 @@ class mcpDB {
      * @param string $query
      * @param array  $replacements
      * @return string|false  Returns false if placeholder count doesn't match
+     *
+     * Requires an open connection (real_escape_string).
      */
     private function replaceParams(string $query, array $replacements): string|false {
         if (empty($replacements)) return $query;
@@ -793,8 +824,6 @@ class mcpDB {
             $this->last_error = $this->language['incorrect_params'];
             return false;
         }
-
-        $this->ensureConnected();
 
         $query = array_shift($parts);
         foreach (array_values($replacements) as $i => $value) {
@@ -818,11 +847,19 @@ class mcpDB {
 
     /**
      * captureError
-     * Reads the last mysqli error and optionally throws a RuntimeException.
+     * Reads the last mysqli error and reports it.
      */
     private function captureError(): void {
         $this->last_errno = $this->conDB->errno ?? 0;
         $this->last_error = $this->conDB->error ?? '';
+        $this->reportError();
+    }
+
+    /**
+     * reportError
+     * Throws a RuntimeException if enabled, otherwise shows the error modal in debug mode.
+     */
+    private function reportError(): void {
         if ($this->throwExceptions) {
             throw new RuntimeException("[mcpDB] {$this->last_error} (#{$this->last_errno})");
         }
@@ -849,21 +886,45 @@ class mcpDB {
     // -------------------------------------------------------------------------
 
     /**
-     * Uses a random IV stored alongside the ciphertext: base64(iv)::ciphertext
+     * deriveKey
+     * Derives a 256-bit key from the configured passphrase. Without this, openssl
+     * would silently pad or truncate the passphrase to 32 bytes.
      */
-    private function encryptData(string $data): string {
-        $iv        = random_bytes(16);
-        $encrypted = openssl_encrypt($data, 'AES-256-CBC', $this->encryptKey, 0, $iv);
-        return base64_encode($iv) . '::' . $encrypted;
+    private function deriveKey(): string {
+        return hash_hkdf('sha256', $this->encryptKey, 32, 'mcpDB AES-256-GCM');
     }
 
     /**
-     * Supports both new format (base64(iv)::ciphertext) and legacy format (fixed IV).
+     * AES-256-GCM (authenticated: tampered values fail to decrypt).
+     * Format: "mcp2:" . base64(iv[12] . tag[16] . ciphertext)
+     */
+    private function encryptData(string $data): string {
+        $iv        = random_bytes(12);
+        $tag       = '';
+        $encrypted = openssl_encrypt($data, 'aes-256-gcm', $this->deriveKey(), OPENSSL_RAW_DATA, $iv, $tag);
+        return self::CIPHER_PREFIX . base64_encode($iv . $tag . $encrypted);
+    }
+
+    /**
+     * Decrypts the current format (AES-256-GCM) and the formats written before 2.1.0
+     * (AES-256-CBC with random IV "base64(iv)::ciphertext", and legacy fixed IV),
+     * so existing data stays readable; it is rewritten in the current format when saved again.
      */
     private function decryptData(string $data): string|false {
-        if (strpos($data, '::') !== false) {
+        if (str_starts_with($data, self::CIPHER_PREFIX)) {
+            $raw = base64_decode(substr($data, strlen(self::CIPHER_PREFIX)), true);
+            if ($raw === false || strlen($raw) < 28) return false;
+            return openssl_decrypt(
+                substr($raw, 28), 'aes-256-gcm', $this->deriveKey(), OPENSSL_RAW_DATA,
+                substr($raw, 0, 12), substr($raw, 12, 16)
+            );
+        }
+
+        if (str_contains($data, '::')) {
             [$ivEncoded, $encrypted] = explode('::', $data, 2);
-            $iv = base64_decode($ivEncoded);
+            $iv = base64_decode($ivEncoded, true);
+            // Not our format (e.g. plain text containing "::"): openssl would warn on a bad IV
+            if ($iv === false || strlen($iv) !== 16) return false;
         } else {
             // legacy format: fixed IV
             $iv        = '1234567891011121';
@@ -872,22 +933,15 @@ class mcpDB {
         return openssl_decrypt($encrypted, 'AES-256-CBC', $this->encryptKey, 0, $iv);
     }
 
-    private function encryptArray(array $data): array {
-        $result = [];
-        foreach ($data as $field => $value) {
-            $result[$field] = $this->encryptData($value);
-        }
-        return $result;
-    }
-
-    private function decryptArray(array $data): array {
-        $result = [];
-        foreach ($data as $index => $subArray) {
-            foreach ($subArray as $key => $value) {
-                $result[$index][$key] = $this->decryptData($value);
-            }
-        }
-        return $result;
+    /**
+     * decryptValue
+     * Decrypts a single value; null, non-strings and values that cannot be decrypted
+     * (e.g. stored before encryption was enabled) are returned unchanged.
+     */
+    private function decryptValue(mixed $value): mixed {
+        if (!is_string($value)) return $value;
+        $result = $this->decryptData($value);
+        return $result === false ? $value : $result;
     }
 
     // -------------------------------------------------------------------------
@@ -914,22 +968,15 @@ class mcpDB {
         $errorLabel = $this->language['db_error_label'];
         $closeLabel = $this->language['close'];
 
-        if ($message !== '' && !$showLastError) {
-            $body = $msg;
-        } elseif ($message === '' && $showLastError) {
-            $body = "$errorLabel <b>#$errno</b><br><br><code>$error</code>";
-        } else {
-            $body = "$errorLabel <b>#$errno</b><br><br><code>$error</code><br><br>$msg";
-        }
-
-        // ID univoco per supportare più modal sovrapposti
-        $id = 'mcpdberr-' . uniqid();
+        $parts = [];
+        if ($showLastError)   $parts[] = "$errorLabel <b>#$errno</b><br><br><code>$error</code>";
+        if ($message !== '') $parts[] = $msg;
+        $body = implode('<br><br>', $parts);
 
         echo <<<HTML
         <script>
         (function () {
             var backdrop = document.createElement('div');
-            backdrop.id  = '$id';
             backdrop.style.cssText =
                 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99998;'
               + 'display:flex;align-items:center;justify-content:center;';
@@ -943,7 +990,7 @@ class mcpDB {
               +     '<span style="font-weight:bold;font-size:.95rem;letter-spacing:.03em">'
               +       '&#9888;&nbsp;$title'
               +     '</span>'
-              +     '<button onclick="document.getElementById(\'$id\').remove()" '
+              +     '<button class="mcpdb-close" '
               +       'style="background:none;border:none;color:#fff;font-size:1.5rem;'
               +              'line-height:1;cursor:pointer;padding:0 4px;" title="$closeLabel">'
               +       '&times;'
@@ -954,7 +1001,7 @@ class mcpDB {
               +     '$body'
               +   '</div>'
               +   '<div style="padding:12px 24px;border-top:1px solid #e0e0e0;text-align:right;">'
-              +     '<button onclick="document.getElementById(\'$id\').remove()" '
+              +     '<button class="mcpdb-close" '
               +       'style="background:#C00;color:#fff;border:none;padding:8px 22px;'
               +              'border-radius:4px;cursor:pointer;font-size:.88rem;font-weight:bold;">'
               +       '$closeLabel'
@@ -962,8 +1009,9 @@ class mcpDB {
               +   '</div>'
               + '</div>';
 
+            // One handler for the backdrop and both close buttons
             backdrop.addEventListener('click', function (e) {
-                if (e.target === backdrop) backdrop.remove();
+                if (e.target === backdrop || e.target.closest('.mcpdb-close')) backdrop.remove();
             });
 
             if (document.body) {
