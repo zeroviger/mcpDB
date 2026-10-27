@@ -51,6 +51,9 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   (e.g. `LIKE 'a\_b'`) are no longer altered.
 
 ### Fixed
+- Debug panel text was unreadable on pages with a dark theme: it inherited
+  the page text color on its light background.
+- Debug panel overflowed the screen on narrow viewports (fixed 520px width).
 - `setPrefix()` had no effect: the prefix is now applied to plain table
   names in `insert`, `update`, `delete`, `select`, `lookup`, `count`, `sum`,
   `max`, `truncate` and `tableExists`.

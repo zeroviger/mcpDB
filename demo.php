@@ -18,8 +18,7 @@ ini_set('display_errors', '1');
 register_shutdown_function(function () {
     $err = error_get_last();
     if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR])) {
-        echo "<div style='position:fixed;bottom:0;left:0;right:0;background:#C00;color:#fff;"
-           . "font-family:monospace;padding:12px;z-index:99999;font-size:.9rem'>"
+        echo "<div class='fatal'>"
            . "<b>FATAL ERROR</b> in <b>" . htmlspecialchars($err['file']) . "</b> "
            . "riga <b>" . $err['line'] . "</b><br>"
            . htmlspecialchars($err['message'])
@@ -41,41 +40,159 @@ define('DB_PORT', 3306);
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers di output
 // ─────────────────────────────────────────────────────────────────────────────
+$risultati = ['ok' => 0, 'fail' => 0];
+
+/** Rende leggibili bool e null, che print_r mostrerebbe come "1" o stringa vuota. */
+function formatValue(mixed $value): string {
+    return is_bool($value) || $value === null ? var_export($value, true) : print_r($value, true);
+}
+
+/** Apre una nuova card; il numero iniziale del titolo ("4b.") diventa un badge. */
 function section(string $title): void {
-    echo "\n<h2 style='margin-top:2rem;border-bottom:2px solid #333;padding-bottom:.3rem'>$title</h2>\n";
+    static $aperta = false;
+    if ($aperta) echo "</section>\n";
+    $aperta = true;
+    [$num, $testo] = preg_match('/^(\S+\.)\s+(.*)$/u', $title, $m) ? [$m[1], $m[2]] : ['', $title];
+    $badge = $num !== '' ? '<span class="section-num">' . htmlspecialchars(rtrim($num, '.')) . '</span>' : '';
+    echo "\n<section class=\"card\"><h2>$badge" . htmlspecialchars($testo) . "</h2>\n";
 }
 
 function ok(string $label, mixed $value = null): void {
-    $val = $value !== null ? ' → <code>' . htmlspecialchars(print_r($value, true), ENT_QUOTES) . '</code>' : '';
-    echo "<p style='color:#080'><b>✔ $label</b>$val</p>\n";
+    global $risultati;
+    $risultati['ok']++;
+    $val = func_num_args() > 1 ? '<code class="result-value">' . htmlspecialchars(formatValue($value), ENT_QUOTES) . '</code>' : '';
+    echo '<div class="result result-ok"><span class="result-icon">✓</span><span class="result-label">'
+       . htmlspecialchars($label) . "</span>$val</div>\n";
 }
 
 function fail(string $label, string $error = ''): void {
-    $err = $error !== '' ? ' — ' . htmlspecialchars($error) : '';
-    echo "<p style='color:#C00'><b>✘ $label</b>$err</p>\n";
+    global $risultati;
+    $risultati['fail']++;
+    $err = $error !== '' ? '<code class="result-value">' . htmlspecialchars($error) . '</code>' : '';
+    echo '<div class="result result-fail"><span class="result-icon">✕</span><span class="result-label">'
+       . htmlspecialchars($label) . "</span>$err</div>\n";
 }
 
 function dump(string $label, mixed $data): void {
-    echo "<details open><summary style='cursor:pointer;font-weight:bold'>$label</summary>";
-    echo "<pre style='background:#f4f4f4;padding:10px;border-left:4px solid #999;overflow:auto'>";
-    echo htmlspecialchars(print_r($data, true), ENT_QUOTES);
-    echo "</pre></details>\n";
+    echo '<details class="dump" open><summary>' . htmlspecialchars($label) . '</summary><pre>'
+       . htmlspecialchars(print_r($data, true), ENT_QUOTES) . "</pre></details>\n";
 }
 ?>
 <!DOCTYPE html>
 <html lang="it">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>mcpDB – Demo</title>
     <style>
-        body { font-family: Arial, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #222; }
-        h1   { background:#C00; color:#fff; padding:.6rem 1rem; border-radius:4px; }
-        code { background:#eee; padding:1px 4px; border-radius:3px; font-size:.9em; }
-        pre  { font-size:.85rem; }
+        /* Variabili */
+        :root {
+            color-scheme: light dark;
+            --bg: #f5f6f8;
+            --surface: #ffffff;
+            --text: #1d2330;
+            --muted: #667085;
+            --border: #e4e7ec;
+            --accent: #c62828;
+            --accent-soft: #fdecec;
+            --ok: #18794e;
+            --ok-soft: #e7f6ee;
+            --fail: #c62828;
+            --fail-soft: #fdecec;
+            --warn-soft: #fff6d6;
+            --code-bg: #f2f4f7;
+            --radius: 12px;
+            --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #0f1218;
+                --surface: #171b23;
+                --text: #e6e9ef;
+                --muted: #98a2b3;
+                --border: #2a303c;
+                --accent: #ef5350;
+                --accent-soft: #3a1c1f;
+                --ok: #4ade80;
+                --ok-soft: #12291d;
+                --fail: #f87171;
+                --fail-soft: #331b1d;
+                --warn-soft: #33290f;
+                --code-bg: #10141b;
+            }
+        }
+
+        /* Reset */
+        *, *::before, *::after { box-sizing: border-box; }
+        body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 var(--font); }
+
+        /* Layout */
+        .page { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+        .hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 24px; }
+        .hero h1 { margin: 0; font-size: 1.75rem; letter-spacing: -.02em; }
+        .hero h1 span { color: var(--accent); }
+        .hero p { margin: 0; color: var(--muted); }
+
+        /* Componenti */
+        .card {
+            background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+            padding: 16px 20px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+        }
+        .card h2 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 1.05rem; }
+        .section-num {
+            min-width: 28px; padding: 2px 8px; border-radius: 999px; text-align: center;
+            background: var(--accent-soft); color: var(--accent); font-size: .8rem; font-weight: 700;
+        }
+        .result {
+            display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+            padding: 6px 10px; border-radius: 8px; margin: 4px 0;
+        }
+        .result-ok   { background: var(--ok-soft); }
+        .result-fail { background: var(--fail-soft); }
+        .result-icon { font-weight: 700; }
+        .result-ok .result-icon   { color: var(--ok); }
+        .result-fail .result-icon { color: var(--fail); }
+        .result-label { font-weight: 600; }
+        .result-value {
+            font: .85rem/1.4 var(--mono); white-space: pre-wrap; word-break: break-all;
+            background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px;
+        }
+        .dump { margin: 8px 0; }
+        .dump summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+        .dump pre, .log-wrap {
+            margin: 8px 0 0; padding: 12px; overflow: auto; border-radius: 8px;
+            background: var(--code-bg); border: 1px solid var(--border); font: .82rem/1.5 var(--mono);
+        }
+        .log-table { width: 100%; border-collapse: collapse; }
+        .log-table th, .log-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+        .log-table th { color: var(--muted); font: 600 .75rem var(--font); text-transform: uppercase; letter-spacing: .04em; }
+        .log-table td:last-child, .log-table th:last-child { text-align: right; white-space: nowrap; }
+        .slow { background: var(--fail-soft); }
+        .warn { background: var(--warn-soft); }
+        .legend { color: var(--muted); font-size: .8rem; margin: 8px 0 0; }
+        .legend span { padding: 0 6px; border-radius: 4px; }
+        .summary { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-weight: 600; }
+        .pill { padding: 4px 12px; border-radius: 999px; }
+        .pill-ok   { background: var(--ok-soft); color: var(--ok); }
+        .pill-fail { background: var(--fail-soft); color: var(--fail); }
+        .fatal {
+            position: fixed; inset: auto 0 0 0; z-index: 99999; padding: 12px 16px;
+            background: var(--fail); color: #fff; font: .9rem var(--mono);
+        }
+
+        @media (min-width: 720px) {
+            .page { padding: 40px 24px 80px; }
+            .hero h1 { font-size: 2.1rem; }
+        }
     </style>
 </head>
 <body>
-<h1>mcpDB &mdash; Demo v2.0</h1>
+<main class="page">
+<header class="hero">
+    <h1>mcpDB <span>Demo</span></h1>
+    <p>v2.1 · PHP <?= htmlspecialchars(PHP_VERSION) ?> · ogni metodo eseguito su un database reale</p>
+</header>
 <?php
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -87,10 +204,24 @@ $conn = new mcpDB(DB_HOST, DB_USER, DB_PASS, DB_NAME, DB_PORT);
 $conn->setDebug(true);          // attiva debug panel + query log
 $conn->language('IT');
 
-ok('Connessione stabilita');
+// connect() restituisce bool: la libreria non interrompe mai lo script con exit
+if (!$conn->connect()) {
+    fail('Connessione', $conn->last_error);
+    exit;
+}
+ok('Connessione stabilita', 'connect() = true');
 ok('getServername()', $conn->getServername());
 ok('getDatabase()',   $conn->getDatabase());
 ok('getPort()',       $conn->getPort());
+
+section('1b. Connessione fallita (credenziali errate)');
+
+// Senza debug l'errore non mostra nessun modal: si legge da last_error
+$sbagliata = new mcpDB(DB_HOST, DB_USER, 'password-errata', DB_NAME, DB_PORT);
+$esito     = $sbagliata->connect();
+ok('connect() con password errata', var_export($esito, true) . ' — lo script prosegue');
+ok('last_error', "#{$sbagliata->last_errno} {$sbagliata->last_error}");
+ok('Ogni metodo restituisce false', $sbagliata->count('mcpdb_demo'));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 2. SETUP — crea tabella demo
@@ -151,6 +282,14 @@ foreach ($dipendenti as $d) {
         fail("insert: {$d['nome']}", $conn->last_error);
     }
 }
+
+section('4b. setPrefix');
+
+// Con il prefisso "mcpdb_" basta scrivere "demo" per usare la tabella mcpdb_demo
+$conn->setPrefix('mcpdb_');
+ok('setPrefix("mcpdb_") + count("demo")', $conn->count('demo'));
+ok('tableExists("demo")', $conn->tableExists('demo'));
+$conn->setPrefix('');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 5. SELECT
@@ -255,6 +394,11 @@ ok('count attivi',                 $attivi);
 ok('sum(stipendio) attivi',        number_format((float)$somma, 2, ',', '.') . ' €');
 ok('max(stipendio)',               number_format((float)$massimo, 2, ',', '.') . ' €');
 
+// max() su colonne non numeriche restituisce la stringa; senza righe sum/max danno null
+ok('max(creato_il) — data come stringa', $conn->max('creato_il', 'mcpdb_demo'));
+ok('sum senza righe corrispondenti',      $conn->sum('stipendio', 'mcpdb_demo', 'reparto=?', ['XYZ']));
+ok('max senza righe corrispondenti',      $conn->max('stipendio', 'mcpdb_demo', 'reparto=?', ['XYZ']));
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 9. QUERY RAW
 // ─────────────────────────────────────────────────────────────────────────────
@@ -270,6 +414,16 @@ if ($result) {
 } else {
     fail('query', $conn->last_error);
 }
+
+section('9b. Parametri ? — valori pericolosi');
+
+// I valori vengono sempre escapati: apici, backslash e "?" non alterano la query
+$tentativo = $conn->lookup('id', 'mcpdb_demo', 'nome = ?', '', ["x' OR '1'='1"]);
+ok("lookup con nome = \"x' OR '1'='1\"", 'righe trovate = ' . count($tentativo));
+$tentativo = $conn->lookup('id', 'mcpdb_demo', 'nome = ?', '', ["\\' OR 1=1 -- "]);
+ok("lookup con backslash + apice", 'righe trovate = ' . count($tentativo));
+$apostrofo = $conn->lookup('nome', 'mcpdb_demo', 'nome = ? AND reparto = ?', '', ["Roberto D'Amico", 'MKT']);
+ok("lookup con apostrofo nel valore", $apostrofo['nome'] ?? 'non trovato');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 10. DELETE
@@ -340,6 +494,34 @@ $arrayDecif   = $conn->decryptDataArray($arrayCifrato);
 dump('encryptDataArray', $arrayCifrato);
 ok('decryptDataArray — round-trip', $arrayDecif === $arrayOrig ? 'corretto' : 'ERRORE');
 
+section('13b. setEncryptedColumns — cifrare solo alcune colonne');
+
+// Colonne cifrate dimensionate con la formula 5 + 4 × ceil((n + 28) / 3)
+$conn->query("DROP TABLE IF EXISTS mcpdb_clienti");
+$conn->query("
+    CREATE TABLE mcpdb_clienti (
+        id             INT AUTO_INCREMENT PRIMARY KEY,
+        nome           VARCHAR(100) NOT NULL,
+        eta            INT          NULL,
+        codice_fiscale VARCHAR(65) CHARACTER SET ascii COLLATE ascii_bin NULL,
+        iban           VARCHAR(89) CHARACTER SET ascii COLLATE ascii_bin NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+");
+
+$conn->setEncryptedColumns('mcpdb_clienti', ['codice_fiscale', 'iban']);
+$conn->insert('mcpdb_clienti', [
+    'nome'           => 'Mario Rossi',
+    'eta'            => 42,
+    'codice_fiscale' => 'RSSMRA80A01H501Z',
+    'iban'           => 'IT60X0542811101000000123456',
+]);
+$idCliente = $conn->insert_id;
+ok('insert con codice_fiscale e iban cifrati', 'ID = ' . $idCliente);
+
+// query() restituisce i valori così come sono salvati nel database
+dump('Valori salvati nel database', $conn->query('SELECT * FROM mcpdb_clienti WHERE id = ?', [$idCliente])->fetch_assoc());
+dump('lookup — decifrati automaticamente', $conn->lookup('*', 'mcpdb_clienti', 'id = ?', '', [$idCliente]));
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 14. QUERY LOG
 // ─────────────────────────────────────────────────────────────────────────────
@@ -347,27 +529,36 @@ section('14. Query log');
 
 $log = $conn->getQueryLog();
 ok('Totale query registrate nel log', count($log));
-echo "<table border='1' cellpadding='6' cellspacing='0' style='border-collapse:collapse;width:100%;font-size:.8rem'>";
-echo "<tr style='background:#333;color:#fff'><th>#</th><th>Query</th><th>ms</th></tr>";
+echo '<div class="log-wrap"><table class="log-table"><tr><th>#</th><th>Query</th><th>ms</th></tr>';
 foreach ($log as $i => $entry) {
-    $q   = htmlspecialchars($entry['query'], ENT_QUOTES);
-    $ms  = $entry['time_ms'];
-    $bg  = $ms > 50 ? '#ffe0e0' : ($ms > 10 ? '#fff8dc' : '#fff');
-    echo "<tr style='background:$bg'><td>" . ($i + 1) . "</td><td style='font-family:monospace'>$q</td><td>$ms</td></tr>";
+    $q     = htmlspecialchars($entry['query'], ENT_QUOTES);
+    $ms    = $entry['time_ms'];
+    $class = $ms > 50 ? 'slow' : ($ms > 10 ? 'warn' : '');
+    echo "<tr class='$class'><td>" . ($i + 1) . "</td><td>$q</td><td>$ms</td></tr>";
 }
-echo "</table>";
-echo "<p style='font-size:.75rem;color:#666'>Legenda: <span style='background:#ffe0e0;padding:0 4px'>&gt;50ms</span> &nbsp; <span style='background:#fff8dc;padding:0 4px'>&gt;10ms</span></p>";
+echo '</table></div>';
+echo '<p class="legend">Legenda: <span class="slow">&gt; 50 ms</span> <span class="warn">&gt; 10 ms</span></p>';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CLEANUP
 // ─────────────────────────────────────────────────────────────────────────────
 section('Cleanup');
 
-$conn->query("DROP TABLE IF EXISTS mcpdb_demo");
-ok('Tabella mcpdb_demo eliminata');
+ok('truncate("mcpdb_clienti")', $conn->truncate('mcpdb_clienti'));
+ok('Righe dopo truncate',        $conn->count('mcpdb_clienti'));
+
+$conn->query("DROP TABLE IF EXISTS mcpdb_demo, mcpdb_clienti");
+ok('Tabelle mcpdb_demo e mcpdb_clienti eliminate');
 $conn->disconnect();
 ok('Disconnessione');
 
+section('Riepilogo');
+echo '<div class="summary">'
+   . '<span class="pill pill-ok">' . $risultati['ok'] . ' riusciti</span>'
+   . '<span class="pill pill-fail">' . $risultati['fail'] . ' falliti</span>'
+   . '</div>';
 ?>
+</section>
+</main>
 </body>
 </html>

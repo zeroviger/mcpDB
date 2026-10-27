@@ -1084,9 +1084,11 @@ class mcpDB {
             <style>
             #mcpdb-win {
                 position: fixed; top: 10px; right: 10px; z-index: 9999;
-                width: 520px; max-height: 80vh;
+                width: 520px; max-width: calc(100vw - 20px); max-height: 80vh;
                 border: 2px solid #900; border-radius: 4px;
                 background: #ededed; font-family: monospace;
+                /* Own colors: otherwise the text inherits the host page's (e.g. light text on dark themes) */
+                color: #222; color-scheme: light;
                 box-shadow: 0 4px 16px rgba(0,0,0,.4);
                 display: flex; flex-direction: column;
             }
