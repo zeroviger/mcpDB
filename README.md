@@ -150,6 +150,7 @@ $conn = new mcpDB(
 | `setDebug(bool)` | Enable/disable the debug panel |
 | `setThrowExceptions(bool)` | Throw `RuntimeException` on errors instead of returning `false` |
 | `setEncryptKey(string)` | Set the AES encryption key |
+| `setEncryptedColumns(table, columns)` | Encrypt only these columns of a table in `insert` / `update` |
 | `setPrefix(string)` | Set a table name prefix |
 | `language('IT'｜'EN')` | Set the language for internal error messages |
 
@@ -267,7 +268,12 @@ $conn->insert("contacts", [
 
 $contact = $conn->lookup('*', 'contacts', 'id = ?', '', [1]);
 echo $contact['ssn']; // decrypted automatically
+
+// Or encrypt only the sensitive columns (works without the constructor flag)
+$conn->setEncryptedColumns('contacts', ['ssn', 'iban']);
 ```
+
+An encrypted value takes `5 + 4 × ceil((n + 28) / 3)` characters for `n` bytes of data (e.g. `VARCHAR(65)` for a 16-byte tax code); use `CHARACTER SET ascii` for these columns. Encrypted columns cannot be searched or sorted, because every encryption uses a random IV.
 
 ### Debug & query log
 

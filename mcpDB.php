@@ -27,6 +27,7 @@ class mcpDB {
     private bool $throwExceptions = false;
     private array $queryLog = [];
     private array $columnTypes = [];
+    private array $encryptedColumns = [];
     private bool $debugStyleEmitted = false;
     private int $debugPanelCount = 0;
 
@@ -151,6 +152,24 @@ class mcpDB {
     public function setEncryptKey(string $value = 'mcp64'): void { $this->encryptKey = $value; }
 
     /**
+     * setEncryptedColumns
+     * Encrypts only the given columns of a table in insert() and update(). It works
+     * whether or not $encrypt was enabled in the constructor. Tables without this
+     * setting keep the constructor behavior ($encrypt = true encrypts every field).
+     * An empty list disables encryption for the table.
+     *
+     * @param string $table    Table name as passed to insert()/update() (without prefix)
+     * @param array  $columns  Column names to encrypt (case-insensitive)
+     *
+     * Example:
+     *   $conn->setEncryptedColumns('clienti', ['codice_fiscale', 'iban']);
+     *   $conn->insert('clienti', ['nome' => 'Mario', 'codice_fiscale' => 'RSSMRA80A01H501Z']);
+     */
+    public function setEncryptedColumns(string $table, array $columns): void {
+        $this->encryptedColumns[$table] = array_map('strtolower', $columns);
+    }
+
+    /**
      * setPrefix
      * Prefix added to simple table names in insert, update, delete, select, lookup,
      * count, sum, max, truncate and tableExists. Not applied by query() (raw SQL) or
@@ -254,8 +273,8 @@ class mcpDB {
         if ($table === '' || empty($insert)) return false;
         if (!$this->ensureConnected()) return false;
 
-        $table = $this->prefixTable($table);
-        if ($this->encrypt) $insert = $this->encryptDataArray($insert);
+        $insert = $this->encryptFields($table, $insert);
+        $table  = $this->prefixTable($table);
 
         $fields       = implode(',', array_keys($insert));
         $placeholders = implode(',', array_fill(0, count($insert), '?'));
@@ -286,8 +305,8 @@ class mcpDB {
         if ($table === '' || empty($update)) return false;
         if (!$this->ensureConnected()) return false;
 
-        $table = $this->prefixTable($table);
-        if ($this->encrypt) $update = $this->encryptDataArray($update);
+        $update = $this->encryptFields($table, $update);
+        $table  = $this->prefixTable($table);
 
         $setParts = array_map(fn(string $f): string => "$f=?", array_keys($update));
         $values   = array_values($update);
@@ -420,7 +439,9 @@ class mcpDB {
         $this->num_rows = $result->num_rows;
         $rows = $result->fetch_all(MYSQLI_ASSOC);
 
-        if ($this->encrypt) $rows = array_map(fn(array $row): array => $this->decryptDataArray($row), $rows);
+        // Every value is tried, not only the configured columns: with JOINs and aliases
+        // result names differ from column names, and plain values come back unchanged.
+        if ($this->encrypt || $this->encryptedColumns !== []) $rows = array_map(fn(array $row): array => $this->decryptDataArray($row), $rows);
 
         return $this->num_rows === 1 ? $rows[0] : $rows;
     }
@@ -930,7 +951,30 @@ class mcpDB {
             $iv        = '1234567891011121';
             $encrypted = $data;
         }
+        // Skip openssl for values that cannot be base64 ciphertext (most plain text)
+        if (strlen($encrypted) < 24 || strlen($encrypted) % 4 !== 0 || !preg_match('~^[A-Za-z0-9+/]+={0,2}$~', $encrypted)) {
+            return false;
+        }
         return openssl_decrypt($encrypted, 'AES-256-CBC', $this->encryptKey, 0, $iv);
+    }
+
+    /**
+     * encryptFields
+     * Encrypts the fields of an insert/update according to setEncryptedColumns(),
+     * or every field when the table is not configured and $encrypt is enabled.
+     */
+    private function encryptFields(string $table, array $data): array {
+        if (!isset($this->encryptedColumns[$table])) {
+            return $this->encrypt ? $this->encryptDataArray($data) : $data;
+        }
+
+        $columns = $this->encryptedColumns[$table];
+        foreach ($data as $field => $value) {
+            if ($value !== null && in_array(strtolower($field), $columns, true)) {
+                $data[$field] = $this->encryptData((string) $value);
+            }
+        }
+        return $data;
     }
 
     /**

@@ -6,6 +6,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `setEncryptedColumns($table, $columns)`: encrypt only the given columns of a
+  table in `insert()` / `update()`, leaving IDs and numeric columns in plain
+  text. Works with or without `$encrypt` in the constructor.
+
 ### Changed
 - License changed from MIT to GPL-3.0-or-later.
 - `?` parameters: `null` is now written as SQL `NULL` (was `''`) and `false`

@@ -543,6 +543,59 @@ $conn = new mcpDB("localhost", "root", "pass", "db", 3306, true);
 $conn->setEncryptKey("chiave-segreta-32char-minimo");
 ```
 
+### setEncryptedColumns — cifrare solo alcune colonne
+
+```php
+void setEncryptedColumns(string $table, array $columns)
+```
+
+Indica quali colonne di una tabella cifrare in `insert` e `update`. Gli altri campi restano in chiaro, compresi ID e colonne numeriche. Funziona anche senza `$encrypt = true` nel costruttore.
+
+```php
+$conn = new mcpDB("localhost", "root", "pass", "db");
+$conn->setEncryptKey("chiave-segreta");
+$conn->setEncryptedColumns('clienti', ['codice_fiscale', 'iban']);
+
+$conn->insert('clienti', [
+    'nome'           => 'Mario Rossi',       // in chiaro
+    'eta'            => 42,                  // in chiaro
+    'codice_fiscale' => 'RSSMRA80A01H501Z',  // cifrato
+]);
+
+$cliente = $conn->lookup('*', 'clienti', 'id = ?', '', [$conn->insert_id]);
+echo $cliente['codice_fiscale'];             // decifrato automaticamente
+```
+
+| Situazione | Cosa viene cifrato |
+|---|---|
+| Tabella configurata con `setEncryptedColumns` | Solo le colonne indicate |
+| Tabella configurata con lista vuota `[]` | Niente, anche con `$encrypt = true` |
+| Tabella non configurata, `$encrypt = true` | Tutti i campi |
+| Tabella non configurata, `$encrypt = false` | Niente |
+
+- Il nome della tabella è quello passato a `insert`/`update`, senza prefisso. I nomi delle colonne non distinguono maiuscole e minuscole.
+- `lookup` prova a decifrare tutti i valori, quindi funziona anche con JOIN e alias (`codice_fiscale AS cf`).
+
+### Dimensione delle colonne cifrate
+
+Un valore cifrato è lungo `5 + 4 × ceil((n + 28) / 3)` caratteri, dove `n` è la lunghezza del dato **in byte** (con utf8mb4 una lettera accentata occupa 2 byte, un'emoji 4).
+
+| Dato | n (byte) | Colonna minima |
+|---|---|---|
+| Codice fiscale | 16 | `VARCHAR(65)` |
+| IBAN (max 34) | 34 | `VARCHAR(89)` |
+| Email fino a 100 | 100 | `VARCHAR(177)` |
+| Testo fino a 255 byte | 255 | `VARCHAR(385)` |
+| Note lunghe | — | `TEXT` |
+
+Il valore cifrato contiene solo caratteri ASCII: dichiarare la colonna con `CHARACTER SET ascii` riduce lo spazio occupato.
+
+```sql
+codice_fiscale VARCHAR(65) CHARACTER SET ascii COLLATE ascii_bin NULL
+```
+
+> **Ricerca:** ogni cifratura usa un IV casuale, quindi lo stesso valore produce ogni volta un risultato diverso. Su una colonna cifrata non si può cercare né ordinare (`WHERE codice_fiscale = ?` non trova nulla).
+
 ### Metodi pubblici per uso manuale
 
 ```php
@@ -571,7 +624,7 @@ I valori `null` non vengono cifrati e restano `NULL` nel database. In lettura, i
 
 > **Retrocompatibilità:** i dati cifrati con le versioni precedenti (AES-256-CBC, sia con IV casuale sia con IV fisso) vengono decifrati automaticamente. Quando un record viene salvato di nuovo, il valore viene riscritto nel formato attuale.
 >
-> **Attenzione:** con la crittografia attiva `insert` e `update` cifrano *tutti* i campi passati, compresi quelli numerici. Usa colonne di testo (`VARCHAR`/`TEXT`) per i campi cifrati e passa gli ID nella WHERE, non nei dati.
+> **Attenzione:** con `$encrypt = true` e senza `setEncryptedColumns`, `insert` e `update` cifrano *tutti* i campi passati, compresi quelli numerici (in una colonna `INT` il valore diventa `0`). Usa `setEncryptedColumns` per limitare la cifratura ai campi sensibili.
 
 ---
 
@@ -724,5 +777,6 @@ I nomi di tabella e colonna **non** vengono sanificati automaticamente (non è p
 | `setDebug` | `setDebug($bool)` | `void` |
 | `setPrefix` | `setPrefix($prefix)` | `void` |
 | `setEncryptKey` | `setEncryptKey($key)` | `void` |
+| `setEncryptedColumns` | `setEncryptedColumns($table, $columns)` | `void` |
 | `setThrowExceptions` | `setThrowExceptions($bool)` | `void` |
 | `language` | `language('IT'\|'EN')` | `void` |
