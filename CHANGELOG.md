@@ -8,6 +8,20 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - License changed from MIT to GPL-3.0-or-later.
+- `?` parameters: `null` is now written as SQL `NULL` (was `''`) and `false`
+  as `0` (was an empty value that broke the query).
+
+### Removed
+- `stripslashes()` on queries with parameters: backslashes written in the SQL
+  (e.g. `LIKE 'a\_b'`) are no longer altered.
+
+### Fixed
+- `?` parameters: a value containing `?` no longer receives the next parameter.
+
+### Security
+- Fixed SQL injection in `?` parameter substitution: backslash sequences in
+  values could undo the escaping (affected `lookup`, `query`, `delete`,
+  `select`, `count`, `sum`, `max` and the WHERE of `update`).
 
 ## [2.0.0] - 2026-03-27
 

@@ -785,25 +785,35 @@ class mcpDB {
     private function replaceParams(string $query, array $replacements): string|false {
         if (empty($replacements)) return $query;
 
-        if (substr_count($query, '?') !== count($replacements)) {
+        // Split once and rebuild: values are never re-scanned, so a "?" or a
+        // backslash inside a value cannot be taken as a placeholder or regex escape.
+        $parts = explode('?', $query);
+        if (count($parts) - 1 !== count($replacements)) {
             $this->last_errno = 0;
             $this->last_error = $this->language['incorrect_params'];
             return false;
         }
 
-        $query = stripslashes($query);
         $this->ensureConnected();
 
-        foreach ($replacements as $value) {
-            $type = gettype($value);
-            if ($type === 'integer' || $type === 'boolean' || $type === 'double') {
-                $escaped = (string) $value;
-            } else {
-                $escaped = "'" . $this->conDB->real_escape_string((string) $value) . "'";
-            }
-            $query = preg_replace('/\?/', $escaped, $query, 1);
+        $query = array_shift($parts);
+        foreach (array_values($replacements) as $i => $value) {
+            $query .= $this->quoteValue($value) . $parts[$i];
         }
         return $query;
+    }
+
+    /**
+     * quoteValue
+     * Converts a PHP value into an SQL literal.
+     */
+    private function quoteValue(mixed $value): string {
+        return match (true) {
+            $value === null                  => 'NULL',
+            is_bool($value)                  => $value ? '1' : '0',
+            is_int($value), is_float($value) => (string) $value,
+            default                          => "'" . $this->conDB->real_escape_string((string) $value) . "'",
+        };
     }
 
     /**

@@ -185,7 +185,7 @@ if ($persona) {
 section('6b. lookup — più righe con ORDER BY e LIMIT');
 
 $it = $conn->lookup(
-    'id, nome, stipendios',
+    'id, nome, stipendio',
     'mcpdb_demo',
     'reparto=? AND attivo=?',
     'stipendio DESC',

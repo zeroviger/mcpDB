@@ -656,11 +656,13 @@ $conn->delete('utenti', 'email = ?', ['mario@esempio.it']);
 $conn->lookup('*', 'prodotti', 'prezzo < ? AND categoria = ?', '', [100, 'libri']);
 
 // Tipi gestiti automaticamente
-// integer / double / bool → inseriti senza apici
-// string              → escapati e racchiusi tra apici singoli
+// integer / double → inseriti senza apici
+// bool             → 1 / 0
+// null             → NULL
+// string           → escapati e racchiusi tra apici singoli
 ```
 
-> **Numero di placeholder:** il numero di `?` nella query deve corrispondere esattamente al numero di elementi nell'array dei parametri. In caso di mismatch, il metodo restituisce `false` e imposta `last_error`.
+> **Numero di placeholder:** il numero di `?` nella query deve corrispondere esattamente al numero di elementi nell'array dei parametri. In caso di mismatch, il metodo restituisce `false` e imposta `last_error`. Vengono contati anche i `?` scritti direttamente nell'SQL (per esempio dentro una stringa letterale): in quel caso passa il valore come parametro.
 
 ### Sicurezza dei nomi di tabella e colonna
 
