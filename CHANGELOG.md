@@ -6,6 +6,12 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Composer support: `composer.json` with package name `zeroviger/mcpdb`.
+  Install with `composer require zeroviger/mcpdb` (once on Packagist) or from
+  the GitHub repository as a `vcs` repository; the `mcpDB` class is loaded by
+  Composer's autoloader.
+
 ## [2.1.0] - 2026-10-27
 
 ### Added

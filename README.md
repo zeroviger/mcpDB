@@ -38,12 +38,43 @@ $conn->delete("users", "id = ?", [42]);
 | | |
 |---|---|
 | PHP | 8.0 or higher |
-| Extension | `mysqli` enabled |
+| Extension | `mysqli` enabled (`openssl` for encryption) |
 | Database | MySQL 5.7+ / MariaDB 10.3+ |
 
 ---
 
 ## Installation
+
+### With Composer
+
+From [Packagist](https://packagist.org/):
+
+```bash
+composer require zeroviger/mcpdb
+```
+
+Or straight from GitHub, adding the repository to your project's `composer.json`:
+
+```json
+{
+    "repositories": [
+        { "type": "vcs", "url": "https://github.com/zeroviger/mcpDB" }
+    ],
+    "require": {
+        "zeroviger/mcpdb": "^2.1"
+    }
+}
+```
+
+then run `composer update`. The `mcpDB` class is loaded by Composer's autoloader:
+
+```php
+require __DIR__ . '/vendor/autoload.php';
+
+$conn = new mcpDB("localhost", "user", "password", "my_db");
+```
+
+### Manually
 
 Copy `mcpDB.php` into your project and include it:
 
@@ -51,7 +82,7 @@ Copy `mcpDB.php` into your project and include it:
 require_once 'mcpDB.php';
 ```
 
-No Composer, no dependencies.
+No dependencies besides the `mysqli` extension (and `openssl` for encryption).
 
 ---
 

@@ -47,7 +47,32 @@
 
 ## 2. Installazione e configurazione
 
-Copia `mcpDB.php` nella tua directory e includilo:
+**Con Composer**, da Packagist:
+
+```bash
+composer require zeroviger/mcpdb
+```
+
+oppure direttamente da GitHub, aggiungendo il repository al `composer.json` del progetto:
+
+```json
+{
+    "repositories": [
+        { "type": "vcs", "url": "https://github.com/zeroviger/mcpDB" }
+    ],
+    "require": {
+        "zeroviger/mcpdb": "^2.1"
+    }
+}
+```
+
+e lanciando `composer update`. La classe `mcpDB` viene caricata dall'autoloader di Composer:
+
+```php
+require __DIR__ . '/vendor/autoload.php';
+```
+
+**A mano**, copia `mcpDB.php` nella tua directory e includilo:
 
 ```php
 require_once 'mcpDB.php';
@@ -58,7 +83,7 @@ require_once 'mcpDB.php';
 | Requisito | Versione |
 |-----------|----------|
 | PHP | 8.0 o superiore |
-| Estensione | `mysqli` abilitata |
+| Estensione | `mysqli` abilitata (`openssl` per la cifratura) |
 | Database | MySQL 5.7+ / MariaDB 10.3+ |
 
 ---

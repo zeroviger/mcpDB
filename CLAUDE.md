@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project overview
 
-`mcpDB` is a single-file PHP library (`mcpDB.php`) — a lightweight `mysqli` wrapper for MySQL/MariaDB. No Composer, no build process, no dependencies. PHP 8.0+ with `mysqli` extension required.
+`mcpDB` is a single-file PHP library (`mcpDB.php`) — a lightweight `mysqli` wrapper for MySQL/MariaDB. Distributed via Composer as `zeroviger/mcpdb` (`composer.json`, classmap autoload of `mcpDB.php`); no build process, no dependencies. PHP 8.0+ with `mysqli` extension required.
 
 ## Running the demo / manual testing
 

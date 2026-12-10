@@ -1,0 +1,27 @@
+{
+    "name": "zeroviger/mcpdb",
+    "description": "Lightweight mysqli wrapper for MySQL/MariaDB with optional AES-256-GCM field encryption",
+    "type": "library",
+    "keywords": ["mysql", "mariadb", "mysqli", "database", "wrapper", "encryption"],
+    "homepage": "https://github.com/zeroviger/mcpDB",
+    "license": "GPL-3.0-or-later",
+    "authors": [
+        {
+            "name": "Giuseppe Solla"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/zeroviger/mcpDB/issues",
+        "source": "https://github.com/zeroviger/mcpDB"
+    },
+    "require": {
+        "php": ">=8.0",
+        "ext-mysqli": "*"
+    },
+    "suggest": {
+        "ext-openssl": "Required for field encryption (setEncryptKey, setEncryptedColumns, $encrypt)"
+    },
+    "autoload": {
+        "classmap": ["mcpDB.php"]
+    }
+}
