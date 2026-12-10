@@ -1,6 +1,6 @@
 # mcpDB — Manuale di riferimento
 
-**Versione** 2.1.0 · **Autore** Giuseppe Solla [zeroviger] · **Requisiti** PHP 8.0+, estensione `mysqli`
+**Versione** 2.1.1 · **Autore** Giuseppe Solla [zeroviger] · **Requisiti** PHP 8.0+, estensione `mysqli`
 
 ---
 

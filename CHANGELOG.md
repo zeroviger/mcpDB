@@ -6,6 +6,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-10
+
 ### Added
 - Composer support: `composer.json` with package name `zeroviger/mcpdb`.
   Install with `composer require zeroviger/mcpdb` (once on Packagist) or from
@@ -104,6 +106,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/).
   from `INFORMATION_SCHEMA`.
 - PHP 8.0+ type hints throughout.
 
-[Unreleased]: https://github.com/zeroviger/mcpDB/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/zeroviger/mcpDB/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/zeroviger/mcpDB/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/zeroviger/mcpDB/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/zeroviger/mcpDB/releases/tag/v2.0.0
